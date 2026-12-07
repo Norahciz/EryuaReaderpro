@@ -15,37 +15,38 @@ jobs:
       - name: Find and extract latest EryuaReaderPro ZIP
         id: extract
         run: |
-          ZIP_FILE=$(ls -1v EryuaReaderPro-v*.zip | tail -n 1)
+          ZIP_FILE=$(ls -1v EryuaReaderPro*.zip | tail -n 1)
           echo "Detected ZIP: $ZIP_FILE"
           PROJ_DIR="${ZIP_FILE%.zip}"
           rm -rf "$PROJ_DIR"
-          unzip -o "$ZIP_FILE"
-          echo "proj_dir=$PROJ_DIR" >> "$GITHUB_OUTPUT"
+          unzip -o "$ZIP_FILE" -d "$PROJ_DIR"
+          echo "proj_dir=$PROJ_DIR" >> $GITHUB_OUTPUT
 
-      - name: Set up JDK 17
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          distribution: temurin
+          java-version: 17
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: 8.10.2
 
-      - name: Fetch Sherpa-ONNX Static-Link Android AAR
+      - name: Download 10 Persian Fonts & Sherpa-ONNX AAR
         working-directory: ${{ steps.extract.outputs.proj_dir }}
         run: |
-          chmod +x fetch_sherpa_aar.sh
+          chmod +x download_fonts.sh fetch_sherpa_aar.sh
+          ./download_fonts.sh
           ./fetch_sherpa_aar.sh
 
-      - name: Build Debug APK
+      - name: Build Single Compact Universal APK
         working-directory: ${{ steps.extract.outputs.proj_dir }}
-        run: gradle assembleDebug --console=plain
+        run: gradle assembleRelease --console=plain
 
-      - name: Upload APK
+      - name: Upload Universal APK
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.extract.outputs.proj_dir }}-debug
-          path: ${{ steps.extract.outputs.proj_dir }}/app/build/outputs/apk/debug/app-debug.apk
+          name: ${{ steps.extract.outputs.proj_dir }}-Universal-APK
+          path: "${{ steps.extract.outputs.proj_dir }}/app/build/outputs/apk/release/app-release.apk"
           
