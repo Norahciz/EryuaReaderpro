@@ -1,4 +1,4 @@
-name: Build Eryua Reader Pro APK
+name: Build Eryua Reader APK
 
 on:
   push:
@@ -12,10 +12,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find and extract latest EryuaReaderPro ZIP
+      - name: Find and extract latest EryuaReader ZIP
         id: extract
         run: |
-          ZIP_FILE=$(ls -1v EryuaReaderPro*.zip | tail -n 1)
+          ZIP_FILE=$(ls -1t EryuaReader*.zip | head -n 1)
           echo "Detected ZIP: $ZIP_FILE"
           PROJ_DIR="${ZIP_FILE%.zip}"
           rm -rf "$PROJ_DIR"
@@ -33,12 +33,15 @@ jobs:
         with:
           gradle-version: 8.10.2
 
-      - name: Download 10 Persian Fonts & Sherpa-ONNX AAR
+      - name: Download 10 Persian Fonts (and Sherpa AAR if Pro)
         working-directory: ${{ steps.extract.outputs.proj_dir }}
         run: |
-          chmod +x download_fonts.sh fetch_sherpa_aar.sh
+          chmod +x download_fonts.sh
           ./download_fonts.sh
-          ./fetch_sherpa_aar.sh
+          if [ -f "fetch_sherpa_aar.sh" ]; then
+            chmod +x fetch_sherpa_aar.sh
+            ./fetch_sherpa_aar.sh
+          fi
 
       - name: Build Single Compact Universal APK
         working-directory: ${{ steps.extract.outputs.proj_dir }}
