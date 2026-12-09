@@ -1,8 +1,8 @@
-name: Build Eryua Reader APK
+name: Build Eryua Reader (Pro & Lite)
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -12,44 +12,53 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find and extract latest EryuaReader ZIP
-        id: extract
-        run: |
-          ZIP_FILE=$(ls -1t EryuaReader*.zip | head -n 1)
-          echo "Detected ZIP: $ZIP_FILE"
-          PROJ_DIR="${ZIP_FILE%.zip}"
-          rm -rf "$PROJ_DIR"
-          unzip -o "$ZIP_FILE" -d "$PROJ_DIR"
-          echo "proj_dir=$PROJ_DIR" >> $GITHUB_OUTPUT
-
-      - name: Setup Java 17
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: 17
+          java-version: '17'
+          distribution: 'temurin'
 
-      - name: Setup Gradle
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.10.2
+          gradle-version: '8.10.2'
 
-      - name: Download 10 Persian Fonts (and Sherpa AAR if Pro)
-        working-directory: ${{ steps.extract.outputs.proj_dir }}
+      - name: Build Pro Edition (if ZIP exists)
+        if: hashFiles('EryuaReaderPro*.zip') != ''
         run: |
-          chmod +x download_fonts.sh
+          ZIP_FILE=$(ls -1 EryuaReaderPro*.zip | sort -V | tail -n 1)
+          echo "Building Pro from $ZIP_FILE"
+          rm -rf build_pro && mkdir -p build_pro
+          unzip -q "$ZIP_FILE" -d build_pro
+          cd build_pro
+          chmod +x download_fonts.sh fetch_sherpa_aar.sh
           ./download_fonts.sh
-          if [ -f "fetch_sherpa_aar.sh" ]; then
-            chmod +x fetch_sherpa_aar.sh
-            ./fetch_sherpa_aar.sh
-          fi
+          ./fetch_sherpa_aar.sh
+          gradle :app:assembleRelease --no-daemon
 
-      - name: Build Single Compact Universal APK
-        working-directory: ${{ steps.extract.outputs.proj_dir }}
-        run: gradle assembleRelease --console=plain
-
-      - name: Upload Universal APK
+      - name: Upload Pro APK
+        if: hashFiles('build_pro/app/build/outputs/apk/release/*.apk') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.extract.outputs.proj_dir }}-Universal-APK
-          path: "${{ steps.extract.outputs.proj_dir }}/app/build/outputs/apk/release/app-release.apk"
+          name: EryuaReader-Pro-v1.08-APK
+          path: build_pro/app/build/outputs/apk/release/*.apk
+
+      - name: Build Lite Edition (if ZIP exists)
+        if: hashFiles('EryuaReaderLite*.zip') != ''
+        run: |
+          ZIP_FILE=$(ls -1 EryuaReaderLite*.zip | sort -V | tail -n 1)
+          echo "Building Lite from $ZIP_FILE"
+          rm -rf build_lite && mkdir -p build_lite
+          unzip -q "$ZIP_FILE" -d build_lite
+          cd build_lite
+          chmod +x download_fonts.sh
+          ./download_fonts.sh
+          gradle :app:assembleRelease --no-daemon
+
+      - name: Upload Lite APK
+        if: hashFiles('build_lite/app/build/outputs/apk/release/*.apk') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: EryuaReader-Lite-v1.08-APK
+          path: build_lite/app/build/outputs/apk/release/*.apk
           
