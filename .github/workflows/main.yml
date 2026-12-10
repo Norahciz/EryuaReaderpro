@@ -5,9 +5,13 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,41 +28,85 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Build Pro Edition (if ZIP exists)
-        if: hashFiles('EryuaReaderPro*.zip') != ''
+        id: build_pro
         run: |
-          ZIP_FILE=$(ls -1 EryuaReaderPro*.zip | sort -V | tail -n 1)
+          shopt -s nullglob
+          ZIPS=(EryuaReaderPro*.zip)
+          if [ ${#ZIPS[@]} -eq 0 ]; then
+            echo "No Pro ZIP found, skipping."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          ZIP_FILE=$(printf '%s\n' "${ZIPS[@]}" | sort -V | tail -n 1)
           echo "Building Pro from $ZIP_FILE"
           rm -rf build_pro && mkdir -p build_pro
           unzip -q "$ZIP_FILE" -d build_pro
+
+          PRO_VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' build_pro/app/build.gradle.kts | head -n 1)
+          PRO_VER="${PRO_VER:-latest}"
+          echo "PRO_VERSION=$PRO_VER" >> "$GITHUB_ENV"
+          echo "version=$PRO_VER" >> "$GITHUB_OUTPUT"
+
           cd build_pro
           chmod +x download_fonts.sh fetch_sherpa_aar.sh
           ./download_fonts.sh
           ./fetch_sherpa_aar.sh
           gradle :app:assembleRelease --no-daemon
 
-      - name: Upload Pro APK
-        if: hashFiles('build_pro/app/build/outputs/apk/release/*.apk') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: EryuaReader-Pro-v1.08-APK
-          path: build_pro/app/build/outputs/apk/release/*.apk
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk "../dist/EryuaReaderPro-v${PRO_VER}.apk"
+          echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Build Lite Edition (if ZIP exists)
-        if: hashFiles('EryuaReaderLite*.zip') != ''
+        id: build_lite
         run: |
-          ZIP_FILE=$(ls -1 EryuaReaderLite*.zip | sort -V | tail -n 1)
+          shopt -s nullglob
+          ZIPS=(EryuaReaderLite*.zip)
+          if [ ${#ZIPS[@]} -eq 0 ]; then
+            echo "No Lite ZIP found, skipping."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          ZIP_FILE=$(printf '%s\n' "${ZIPS[@]}" | sort -V | tail -n 1)
           echo "Building Lite from $ZIP_FILE"
           rm -rf build_lite && mkdir -p build_lite
           unzip -q "$ZIP_FILE" -d build_lite
+
+          LITE_VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' build_lite/app/build.gradle.kts | head -n 1)
+          LITE_VER="${LITE_VER:-latest-Lite}"
+          echo "LITE_VERSION=$LITE_VER" >> "$GITHUB_ENV"
+          echo "version=$LITE_VER" >> "$GITHUB_OUTPUT"
+
           cd build_lite
           chmod +x download_fonts.sh
           ./download_fonts.sh
           gradle :app:assembleRelease --no-daemon
 
-      - name: Upload Lite APK
-        if: hashFiles('build_lite/app/build/outputs/apk/release/*.apk') != ''
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk "../dist/EryuaReaderLite-v${LITE_VER}.apk"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Pro APK Artifact
+        if: steps.build_pro.outputs.built == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: EryuaReader-Lite-v1.08-APK
-          path: build_lite/app/build/outputs/apk/release/*.apk
+          name: EryuaReaderPro-v${{ env.PRO_VERSION }}
+          path: dist/EryuaReaderPro-v${{ env.PRO_VERSION }}.apk
+
+      - name: Upload Lite APK Artifact
+        if: steps.build_lite.outputs.built == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: EryuaReaderLite-v${{ env.LITE_VERSION }}
+          path: dist/EryuaReaderLite-v${{ env.LITE_VERSION }}.apk
+
+      - name: Create or Update GitHub Release
+        if: steps.build_pro.outputs.built == 'true' || steps.build_lite.outputs.built == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.PRO_VERSION || env.LITE_VERSION }}
+          name: Eryua Reader v${{ env.PRO_VERSION || env.LITE_VERSION }}
+          files: dist/*.apk
           
